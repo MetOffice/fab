@@ -191,8 +191,11 @@ class AnalyseCRE(Action):
 
 class AnalyseCTS(Action):
 
-    def __init__(self, identifier, key = None):
-        super().__init__(identifier, key)
+    def __init__(self, source:ArtefactPath, database: Database):
+        super().__init__(str(source))
+        self._source = source
+        self._database = database
+        self._logger = make_logger("system")
 
     @property
     def source(self) -> ArtefactPath:
