@@ -5,8 +5,17 @@ from enum import Enum, auto
 from pathlib import Path
 from re import IGNORECASE
 from re import compile as re_compile
+from textwrap import dedent
 
-from fabengine.actions import Action, Prerequisite, SubprocessAction
+import tree_sitter_c
+from tree_sitter import Language, Parser, Query, QueryCursor
+
+from fabengine.actions import (
+    Action,
+    Prerequisite,
+    SyntaxException,
+    SubprocessAction,
+    )
 from fabengine.actions.file import MapFile
 from fabengine.cui.status import set_ps_name
 from fabengine.database import ArtefactPath, Database
