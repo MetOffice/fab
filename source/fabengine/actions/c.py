@@ -75,41 +75,41 @@ class AnalyseCRE(Action):
         Normalises C source by removing comments and blank lines.
         """
 
-        mode = AnalyseC.AnalysisMode.SEEKING
+        mode = AnalyseCRE.AnalysisMode.SEEKING
 
         for line in source.read_text().splitlines():
-            if mode == AnalyseC.AnalysisMode.IN_COMMENT:
+            if mode == AnalyseCRE.AnalysisMode.IN_COMMENT:
                 # we are in a comment, so look for the end of the comment
-                match = AnalyseC._END_COMMENT_PATTERN.match(line)
+                match = AnalyseCRE._END_COMMENT_PATTERN.match(line)
                 if match:
                     # found end of comment, switch back to seeking mode and check if there is any code after the comment ends
-                    mode = AnalyseC.AnalysisMode.SEEKING
+                    mode = AnalyseCRE.AnalysisMode.SEEKING
                     after_comment = match.group(1).strip()
                     if after_comment:
                         yield after_comment
 
-            elif mode == AnalyseC.AnalysisMode.SEEKING:
+            elif mode == AnalyseCRE.AnalysisMode.SEEKING:
                 # we are seeking, so look for the start of a comment
-                match = AnalyseC._BEGIN_COMMENT_PATTERN.match(line)
+                match = AnalyseCRE._BEGIN_COMMENT_PATTERN.match(line)
                 if match:
                     # found start of comment, switch to in_comment mode and check if there is any code before the comment starts
-                    mode = AnalyseC.AnalysisMode.IN_COMMENT
+                    mode = AnalyseCRE.AnalysisMode.IN_COMMENT
                     before_comment = match.group(1).strip()
                     if before_comment:
                         yield before_comment
                     # We need to check this comment block isn't closed on the same line
-                    match = AnalyseC._END_COMMENT_PATTERN.match(line)
+                    match = AnalyseCRE._END_COMMENT_PATTERN.match(line)
                     if match:
                         # found end of comment, switch back to seeking mode and check if
                         # there is any code after the comment ends
-                        mode = AnalyseC.AnalysisMode.SEEKING
+                        mode = AnalyseCRE.AnalysisMode.SEEKING
                         after_comment = match.group(1).strip()
                         if after_comment:
                             yield after_comment
 
                 else:
                     # we are seeking and did not find the start of a comment, so look for a single-line comment
-                    match = AnalyseC._SINGLE_COMMENT_PATTERN.match(line)
+                    match = AnalyseCRE._SINGLE_COMMENT_PATTERN.match(line)
                     if match:
                         # found a single-line comment so check if there is any code before the comment starts
                         before_comment = match.group(1).strip()
@@ -141,7 +141,7 @@ class AnalyseCRE(Action):
         """
 
         logger = make_logger("system")
-        logger.debug(f"AnalyseC: {self._source.name}")
+        logger.debug(f"AnalyseCRE: {self._source.name}")
 
         source_basename = self._source.stem
 
@@ -158,7 +158,7 @@ class AnalyseCRE(Action):
             match = self._MAIN_PATTERN.match(normalised_line)
             if match:
                 # found main program
-                logger.debug(f"AnalyseC found a main program in {self._source.name}")
+                logger.debug(f"AnalyseCRE found a main program in {self._source.name}")
                 found_main = True
                 continue
 
