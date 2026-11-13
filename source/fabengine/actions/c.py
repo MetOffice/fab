@@ -200,6 +200,15 @@ class AnalyseCRE(Action):
 
 class AnalyseCTS(Action):
 
+    _sexpression = dedent(
+        r"""
+        """
+    )
+
+    _C = Language(tree_sitter_c.language())
+    _parser = Parser(_C)
+    _query = Query(_C, _sexpression)
+
     def __init__(self, source:ArtefactPath, database: Database):
         super().__init__(str(source))
         self._source = source
