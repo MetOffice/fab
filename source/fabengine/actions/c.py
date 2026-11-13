@@ -35,7 +35,7 @@ class MapC(MapFile):
         """
 
         actions = super().perform()
-        actions.append(AnalyseC(self.artefact_path, self._database))
+        actions.append(AnalyseCRE(self.artefact_path, self._database))
         return actions
 
 
