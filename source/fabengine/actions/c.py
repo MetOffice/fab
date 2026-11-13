@@ -39,7 +39,7 @@ class MapC(MapFile):
         return actions
 
 
-class AnalyseC(Action):
+class AnalyseCRE(Action):
     """
     Analyses C source for information about dependencies
     and whether it contains a main program.
