@@ -196,7 +196,10 @@ class AnalyseCTS(Action):
 
     @property
     def source(self) -> ArtefactPath:
-        pass
+        """
+        :return: C source file.
+        """
+        return self._source
 
     def __str__(self):
         pass
