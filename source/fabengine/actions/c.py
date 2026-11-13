@@ -189,6 +189,24 @@ class AnalyseCRE(Action):
 
         return actions
 
+class AnalyseCTS(Action):
+
+    def __init__(self, identifier, key = None):
+        super().__init__(identifier, key)
+
+    @property
+    def source(self) -> ArtefactPath:
+        pass
+
+    def __str__(self):
+        pass
+
+    def prerequisites(self) -> Iterable[Prerequisite]:
+        pass
+
+    @set_ps_name
+    def perform(self) -> list[Action]:
+        pass
 
 class CompileC(SubprocessAction):
     """
