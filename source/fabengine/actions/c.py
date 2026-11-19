@@ -241,7 +241,12 @@ class AnalyseCTS(Action):
         return f"Analyse: <{self._source}>"
 
     def prerequisites(self) -> Iterable[Prerequisite]:
-        pass
+        """
+        Determines prerequisites for analysis
+
+        :return: Source file must exist.
+        """
+        return [ArtefactPrerequisite(self._source, self._database)]
 
     @set_ps_name
     def perform(self) -> list[Action]:
