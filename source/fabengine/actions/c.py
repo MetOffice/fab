@@ -202,6 +202,21 @@ class AnalyseCTS(Action):
 
     _sexpression = dedent(
         r"""
+        (function_definition) @function_definition
+        (call_expression) @call_expression
+        (preproc_include) @preproc_include
+        (preproc_def) @preproc_def
+        (preproc_function_def) @preproc_function_def
+        (preproc_call) @preproc_call
+        (preproc_if) @preproc_if
+        (preproc_ifdef) @preproc_ifdef
+        (preproc_else) @preproc_else
+        (preproc_elif) @preproc_elif
+        (preproc_elifdef) @preproc_elifdef
+        (function_definition body: (_) @body)
+        (function_declarator parameters: (_) @parameters)
+        (ERROR) @error-node
+        (MISSING) @missing-node
         """
     )
 
