@@ -237,8 +237,8 @@ class AnalyseCTS(Action):
         """
         return self._source
 
-    def __str__(self):
-        pass
+    def __str__(self) -> str:
+        return f"Analyse: <{self._source}>"
 
     def prerequisites(self) -> Iterable[Prerequisite]:
         pass
