@@ -250,7 +250,35 @@ class AnalyseCTS(Action):
 
     @set_ps_name
     def perform(self) -> list[Action]:
-        pass
+
+        artefact = self._database.artefact_store.get_artefact(self._source)
+        syntax_checks = self._database.configuration.get("syntax_checks",False)
+
+        tree = self._parser.parse(artefact.real_filename.read_bytes())
+        cursor = QueryCursor(self._query)
+
+        action: list[Action] = []
+        unit_prereqs: dict[str, PrerequisiteInfo] = {}
+        current_unit: str | None = None
+
+        class State(Enum):
+            SEEKING = auto()
+            IN_UNIT = auto()
+
+        status = State.SEEKING
+
+        for _, match in cursor.matches(tree.root_node):
+            for key, nodes in match.items():
+                name = nodes[0].text.decode("utf-8").lower()
+
+                if syntax_checks and (key == "error-node" or key == "missing-node"):
+                    raise SyntaxException(artifact.real_filename, nodes[0].start_point)
+
+                if status == State.SEEKING:
+                    pass
+                elif status == State.IN_UNIT:
+                    pass
+
 
 class CompileC(SubprocessAction):
     """
