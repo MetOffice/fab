@@ -261,11 +261,11 @@ class AnalyseCTS(Action):
         unit_prereqs: dict[str, PrerequisiteInfo] = {}
         current_unit: str | None = None
 
-        class State(Enum):
+        class AnalysisMode(Enum):
             SEEKING = auto()
             IN_COMMENT = auto()
 
-        status = State.SEEKING
+        status = AnalysisMode.SEEKING
 
         for _, match in cursor.matches(tree.root_node):
             for key, nodes in match.items():
@@ -274,9 +274,9 @@ class AnalyseCTS(Action):
                 if syntax_checks and (key == "error-node" or key == "missing-node"):
                     raise SyntaxException(artifact.real_filename, nodes[0].start_point)
 
-                if status == State.SEEKING:
+                if status == AnalysisMode.SEEKING:
                     pass
-                elif status == State.IN_COMMENT:
+                elif status == AnalysisMode.IN_COMMENT:
                     pass
 
 
