@@ -263,7 +263,7 @@ class AnalyseCTS(Action):
 
         class State(Enum):
             SEEKING = auto()
-            IN_UNIT = auto()
+            IN_COMMENT = auto()
 
         status = State.SEEKING
 
@@ -276,7 +276,7 @@ class AnalyseCTS(Action):
 
                 if status == State.SEEKING:
                     pass
-                elif status == State.IN_UNIT:
+                elif status == State.IN_COMMENT:
                     pass
 
 
