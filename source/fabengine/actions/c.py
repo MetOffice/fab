@@ -199,7 +199,7 @@ class AnalyseCRE(Action):
         return actions
 
 class AnalyseCTS(Action):
-
+    #TODO: Update s-expression to include comments
     _sexpression = dedent(
         r"""
         (function_definition) @function_definition
@@ -250,7 +250,7 @@ class AnalyseCTS(Action):
 
     @set_ps_name
     def perform(self) -> list[Action]:
-
+        #TODO: Account for the parsing of comments
         artefact = self._database.artefact_store.get_artefact(self._source)
         syntax_checks = self._database.configuration.get("syntax_checks",False)
 
@@ -276,9 +276,6 @@ class AnalyseCTS(Action):
 
                 if status == AnalysisMode.SEEKING:
                     pass
-                elif status == AnalysisMode.IN_COMMENT:
-                    pass
-
 
 class CompileC(SubprocessAction):
     """
