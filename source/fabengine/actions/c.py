@@ -178,7 +178,7 @@ class AnalyseCRE(Action):
                 included_file_basename = included_file.rpartition(".")[0]
                 if included_file_basename != source_basename:
                     logger.debug(
-                        f"AnalyseC found a dependency: {included_file} in {self._source.name}"
+                        f"AnalyseCRE found a dependency: {included_file} in {self._source.name}"
                     )
                     linker_prerequisites.append(
                         ArtefactPrerequisite(
@@ -256,10 +256,9 @@ class AnalyseCTS(Action):
 
         tree = self._parser.parse(artefact.real_filename.read_bytes())
         cursor = QueryCursor(self._query)
-
-        action: list[Action] = []
-        unit_prereqs: dict[str, PrerequisiteInfo] = {}
-        current_unit: str | None = None
+        
+        actions: list[Action] = []
+        linker_prerequisites: list[ArtefactPrerequisite] = []
 
         class AnalysisMode(Enum):
             SEEKING = auto()
@@ -275,7 +274,20 @@ class AnalyseCTS(Action):
                     raise SyntaxException(artifact.real_filename, nodes[0].start_point)
 
                 if status == AnalysisMode.SEEKING:
-                    pass
+                    if key.startswith("preproc_"):
+                        pass
+                    elif key == "function_definition":
+                        pass
+                    elif key == "call_expression":
+                        pass
+                    elif key == "body":
+                        pass
+                    elif key == "parameters":
+                        pass
+                    elif key == "error-node":
+                        pass
+                    elif key == "missing-node":
+                        pass
 
 class CompileC(SubprocessAction):
     """
