@@ -256,7 +256,7 @@ class AnalyseCTS(Action):
 
         tree = self._parser.parse(artefact.real_filename.read_bytes())
         cursor = QueryCursor(self._query)
-        
+
         actions: list[Action] = []
         linker_prerequisites: list[ArtefactPrerequisite] = []
 
@@ -276,18 +276,10 @@ class AnalyseCTS(Action):
                 if status == AnalysisMode.SEEKING:
                     if key.startswith("preproc_"):
                         pass
-                    elif key == "function_definition":
+                    elif key in ("missing-node","error-node"):
                         pass
-                    elif key == "call_expression":
-                        pass
-                    elif key == "body":
-                        pass
-                    elif key == "parameters":
-                        pass
-                    elif key == "error-node":
-                        pass
-                    elif key == "missing-node":
-                        pass
+                    else:
+                        continue
 
 class CompileC(SubprocessAction):
     """
