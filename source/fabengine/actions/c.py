@@ -240,7 +240,8 @@ class AnalyseCTS(Action):
 
     @set_ps_name
     def perform(self) -> list[Action]:
-        #TODO: Account for the parsing of comments
+
+        artefact = self._database.artefact_store.get_artefact(self._source)
 
         logger = make_logger("system")
         logger.debug(f"AnalyseCTS: {self._source.name}")
@@ -268,11 +269,13 @@ class AnalyseCTS(Action):
                     raise SyntaxException(artifact.real_filename, nodes[0].start_point)
 
                 if status == AnalysisMode.SEEKING:
-                    if key == "preproc_include":
-                        include_filename = None
-                        logger.debug(f"AnalyseCRE found a dependency: {include_filename} in {self._source.name}")
-                    elif key in ("missing-node","error-node"):
-                        pass
+                    if key in ("missing-node","error-node"):
+                        logger.debug(f"AnalyseCTS encountered a syntax error in its analysis in the following line:\n {name} \n in {self._source}")
+                        raise SyntaxException(artefact.real_filename,nodes[0].start_point)
+                    elif key == "preproc_include":
+                        include_filename = name[9:].strip().strip('"<>')
+                        logger.debug(f"AnalyseCTS found a dependency: {include_filename} in {self._source.name}")
+                        linker_prerequisites.append(ArtefactPrerequisite(ArtefactPath(include_filename.replace(".h", ".o")),self._database))
                     else:
                         continue
 
