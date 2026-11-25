@@ -199,20 +199,11 @@ class AnalyseCRE(Action):
         return actions
 
 class AnalyseCTS(Action):
-    #TODO: Update s-expression to include comments
     _sexpression = dedent(
         r"""
         (function_definition) @function_definition
         (call_expression) @call_expression
         (preproc_include) @preproc_include
-        (preproc_def) @preproc_def
-        (preproc_function_def) @preproc_function_def
-        (preproc_call) @preproc_call
-        (preproc_if) @preproc_if
-        (preproc_ifdef) @preproc_ifdef
-        (preproc_else) @preproc_else
-        (preproc_elif) @preproc_elif
-        (preproc_elifdef) @preproc_elifdef
         (function_definition body: (_) @body)
         (function_declarator parameters: (_) @parameters)
         (ERROR) @error-node
@@ -228,7 +219,6 @@ class AnalyseCTS(Action):
         super().__init__(str(source))
         self._source = source
         self._database = database
-        self._logger = make_logger("system")
 
     @property
     def source(self) -> ArtefactPath:
@@ -251,6 +241,10 @@ class AnalyseCTS(Action):
     @set_ps_name
     def perform(self) -> list[Action]:
         #TODO: Account for the parsing of comments
+
+        logger = make_logger("system")
+        logger.debug(f"AnalyseCTS: {self._source.name}")
+
         artefact = self._database.artefact_store.get_artefact(self._source)
         syntax_checks = self._database.configuration.get("syntax_checks",False)
 
@@ -274,8 +268,9 @@ class AnalyseCTS(Action):
                     raise SyntaxException(artifact.real_filename, nodes[0].start_point)
 
                 if status == AnalysisMode.SEEKING:
-                    if key.startswith("preproc_"):
-                        pass
+                    if key == "preproc_include":
+                        include_filename = None
+                        logger.debug(f"AnalyseCRE found a dependency: {include_filename} in {self._source.name}")
                     elif key in ("missing-node","error-node"):
                         pass
                     else:
