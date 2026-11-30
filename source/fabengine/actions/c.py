@@ -201,7 +201,9 @@ class AnalyseCRE(Action):
 class AnalyseCTS(Action):
     _sexpression = dedent(
         r"""
-        (function_definition) @function_definition
+        (function_definition
+          declarator: (function_declarator
+            declarator: (identifier) @function_name))
         (call_expression) @call_expression
         (preproc_include) @preproc_include
         (function_definition body: (_) @body)
@@ -254,6 +256,7 @@ class AnalyseCTS(Action):
 
         actions: list[Action] = []
         linker_prerequisites: list[ArtefactPrerequisite] = []
+        found_main = False
 
         class AnalysisMode(Enum):
             SEEKING = auto()
@@ -276,10 +279,19 @@ class AnalyseCTS(Action):
                         include_filename = name[9:].strip().strip('"<>')
                         logger.debug(f"AnalyseCTS found a dependency: {include_filename} in {self._source.name}")
                         linker_prerequisites.append(ArtefactPrerequisite(ArtefactPath(include_filename.replace(".h", ".o")),self._database))
-                    elif key == "function_definition" and "main" in name:
+                    elif key == "function_name" and name == "main":
                         # found main program
                         logger.debug(f"AnalyseCTS found a main program in {self._source.name}")
+                        found_main = True
 
+        actions.append(CompileC(self._source, self.prerequisites(), self._database))
+        if found_main:
+            # Prerequisites are sorted to avoid non-deterministic behaviour upsetting testing.
+            actions.append(
+                LinkC(self._source, sorted(linker_prerequisites), self._database)
+            )
+
+        return actions
 
 class CompileC(SubprocessAction):
     """

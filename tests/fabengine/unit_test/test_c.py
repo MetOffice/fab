@@ -9,7 +9,7 @@ Nor do I need to test the compilers themselves, just that the correct commands w
 from collections.abc import Generator
 from pathlib import Path
 
-from fabengine.actions.c import AnalyseC, CompileC, LinkC
+from fabengine.actions.c import AnalyseCRE, AnalyseCTS, CompileC, LinkC
 from fabengine.artefact_store import ArtefactPath
 from fabengine.configuration_tools import WriteOnceDict
 from fabengine.database import Database
@@ -113,11 +113,43 @@ def fake_gcc(fake_process: FakeProcess) -> FakeProcess:
 
 
 class TestCBuild:
+    def test_analyse_c_tree_sitter_links_main(
+        self, database: Database, tmp_path: Path
+    ):
+        source = tmp_path / "main.c"
+        source.write_text(
+            "int helper(void) { return 0; }\n"
+            "int main(void) { return helper(); }\n"
+        )
+        database.artefact_store.map_file(source, ArtefactPath("main.c"))
+
+        actions = AnalyseCTS(ArtefactPath("main.c"), database).perform()
+
+        assert len(actions) == 2
+        compile_action = next(a for a in actions if isinstance(a, CompileC))
+        link_action = next(a for a in actions if isinstance(a, LinkC))
+        assert compile_action._source.name == "main.c"
+        assert link_action.prerequisites() == {
+            ArtefactPrerequisite(ArtefactPath("main.o"), database)
+        }
+
+    def test_analyse_c_tree_sitter_does_not_link_main_helper(
+        self, database: Database, tmp_path: Path
+    ):
+        source = tmp_path / "helper.c"
+        source.write_text("int main_helper(void) { return 0; }\n")
+        database.artefact_store.map_file(source, ArtefactPath("helper.c"))
+
+        actions = AnalyseCTS(ArtefactPath("helper.c"), database).perform()
+
+        assert len(actions) == 1
+        assert isinstance(actions[0], CompileC)
+
     def test_analyse_c(
         self, source_dir: Path, database: Database, fake_gcc: FakeProcess
     ):
         database.artefact_store.map_file(source_dir / "foo.c", ArtefactPath("foo.c"))
-        test_unit = AnalyseC(ArtefactPath("foo.c"), database)
+        test_unit = AnalyseCRE(ArtefactPath("foo.c"), database)
         assert test_unit.prerequisites() == [
             ArtefactPrerequisite(ArtefactPath("foo.c"), database)
         ]
