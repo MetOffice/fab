@@ -276,8 +276,10 @@ class AnalyseCTS(Action):
                         include_filename = name[9:].strip().strip('"<>')
                         logger.debug(f"AnalyseCTS found a dependency: {include_filename} in {self._source.name}")
                         linker_prerequisites.append(ArtefactPrerequisite(ArtefactPath(include_filename.replace(".h", ".o")),self._database))
-                    else:
-                        continue
+                    elif key == "function_definition" and "main" in name:
+                        # found main program
+                        logger.debug(f"AnalyseCTS found a main program in {self._source.name}")
+
 
 class CompileC(SubprocessAction):
     """
