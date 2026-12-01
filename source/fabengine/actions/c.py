@@ -15,7 +15,7 @@ from fabengine.actions import (
     Prerequisite,
     SyntaxException,
     SubprocessAction,
-    )
+)
 from fabengine.actions.file import MapFile
 from fabengine.cui.status import set_ps_name
 from fabengine.database import ArtefactPath, Database
@@ -198,6 +198,7 @@ class AnalyseCRE(Action):
 
         return actions
 
+
 class AnalyseCTS(Action):
     _sexpression = dedent(
         r"""
@@ -217,7 +218,7 @@ class AnalyseCTS(Action):
     _parser = Parser(_C)
     _query = Query(_C, _sexpression)
 
-    def __init__(self, source:ArtefactPath, database: Database):
+    def __init__(self, source: ArtefactPath, database: Database):
         super().__init__(str(source))
         self._source = source
         self._database = database
@@ -249,7 +250,7 @@ class AnalyseCTS(Action):
         logger.debug(f"AnalyseCTS: {self._source.name}")
 
         artefact = self._database.artefact_store.get_artefact(self._source)
-        syntax_checks = self._database.configuration.get("syntax_checks",False)
+        syntax_checks = self._database.configuration.get("syntax_checks", False)
 
         tree = self._parser.parse(artefact.real_filename.read_bytes())
         cursor = QueryCursor(self._query)
@@ -272,16 +273,29 @@ class AnalyseCTS(Action):
                     raise SyntaxException(artifact.real_filename, nodes[0].start_point)
 
                 if status == AnalysisMode.SEEKING:
-                    if key in ("missing-node","error-node"):
-                        logger.debug(f"AnalyseCTS encountered a syntax error in its analysis in the following line:\n {name} \n in {self._source}")
-                        raise SyntaxException(artefact.real_filename,nodes[0].start_point)
+                    if key in ("missing-node", "error-node"):
+                        logger.debug(
+                            f"AnalyseCTS encountered a syntax error in its analysis in the following line:\n {name} \n in {self._source}"
+                        )
+                        raise SyntaxException(
+                            artefact.real_filename, nodes[0].start_point
+                        )
                     elif key == "preproc_include":
                         include_filename = name[9:].strip().strip('"<>')
-                        logger.debug(f"AnalyseCTS found a dependency: {include_filename} in {self._source.name}")
-                        linker_prerequisites.append(ArtefactPrerequisite(ArtefactPath(include_filename.replace(".h", ".o")),self._database))
+                        logger.debug(
+                            f"AnalyseCTS found a dependency: {include_filename} in {self._source.name}"
+                        )
+                        linker_prerequisites.append(
+                            ArtefactPrerequisite(
+                                ArtefactPath(include_filename.replace(".h", ".o")),
+                                self._database,
+                            )
+                        )
                     elif key == "function_name" and name == "main":
                         # found main program
-                        logger.debug(f"AnalyseCTS found a main program in {self._source.name}")
+                        logger.debug(
+                            f"AnalyseCTS found a main program in {self._source.name}"
+                        )
                         found_main = True
 
         actions.append(CompileC(self._source, self.prerequisites(), self._database))
@@ -292,6 +306,7 @@ class AnalyseCTS(Action):
             )
 
         return actions
+
 
 class CompileC(SubprocessAction):
     """
