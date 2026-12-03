@@ -4,18 +4,22 @@ Uses 1 fixture defined below:
 - `fake_gcc` mocks the subprocess calls to gcc to avoid actually running compilers/linkers during tests
 The rationale is that I don't want these tests to have side effects on the actual filesystem.
 Nor do I need to test the compilers themselves, just that the correct commands would be generated and the correct prerequisites determined.
+
+Some content in this file was generated or refactored with assistance from
+-  Copilot fusion; PR #.
 """
 
 from collections.abc import Generator
 from pathlib import Path
 
+from fabengine.actions import SyntaxException
 from fabengine.actions.c import AnalyseCRE, AnalyseCTS, CompileC, LinkC
 from fabengine.artefact_store import ArtefactPath
 from fabengine.configuration_tools import WriteOnceDict
 from fabengine.database import Database
 from fabengine.manager import FabManager
 from fabengine.prerequisite import ArtefactPrerequisite
-from pytest import fixture
+from pytest import fixture, mark, raises
 from pytest_subprocess.fake_process import FakeProcess
 
 FOO_HEADER = """
@@ -204,3 +208,120 @@ class TestCBuild:
                 f"{tmp_path}/bin/foo",
             ]
         ]
+
+
+class TestAnalyseCTS:
+    def test_constructor(self, database: Database):
+        test_unit = AnalyseCTS(ArtefactPath("fish.c"), database)
+        assert test_unit.source == ArtefactPath("fish.c")
+        assert test_unit.prerequisites() == [
+            ArtefactPrerequisite(ArtefactPath("fish.c"), database)
+        ]
+
+    @mark.parametrize(
+        "code, link_objects",
+        [
+            ("", None),
+            ("int helper(void) { return 0; }\n", None),
+            ("int main(void);\n", None),
+            ("int helper(void) { return main(); }\n", None),
+            (
+                (
+                    "// int main(void) { return 0; }\n"
+                    "/* int main(void) { return 0; } */\n"
+                    'const char *text = "int main(void) { return 0; }";\n'
+                ),
+                None,
+            ),
+            ("int main(void) { return 0; }\n", ()),
+            (
+                (
+                    '#include "zeta.h"\n'
+                    '#include "nested/beta.h"\n'
+                    '#include "zeta.h"\n'
+                    '#include "test.h"\n'
+                    "int main(void) { return 0; }\n"
+                ),
+                ("nested/beta.o", "zeta.o"),
+            ),
+            (
+                (
+                    '#include "beta.h"\n'
+                    '// #include "line.h"\n'
+                    '/* #include "block.h" */\n'
+                    'const char *text = "#include \\"string.h\\"";\n'
+                    "int main(void) { return 0; }\n"
+                ),
+                ("beta.o",),
+            ),
+        ],
+        ids=[
+            "empty",
+            "function",
+            "main-declaration",
+            "main-call",
+            "main-in-comments-and-string",
+            "main-without-includes",
+            "nested-duplicate-and-self-includes",
+            "includes-in-comments-and-string",
+        ],
+    )
+    def test_perform(
+        self,
+        code: str,
+        link_objects: tuple[str, ...] | None,
+        database: Database,
+        tmp_path: Path,
+    ):
+        source_file = tmp_path / "test.c"
+        source_file.write_text(code)
+        source = ArtefactPath("test.c")
+        database.artefact_store.map_file(source_file, source)
+
+        actions = AnalyseCTS(source, database).perform()
+
+        compile_action = next(
+            action for action in actions if isinstance(action, CompileC)
+        )
+        assert compile_action._source == source
+        link_action = next(
+            (action for action in actions if isinstance(action, LinkC)), None
+        )
+        if link_objects is None:
+            assert link_action is None
+        else:
+            assert isinstance(link_action, LinkC)
+            assert link_action._source == source
+            assert link_action.prerequisites() == {
+                ArtefactPrerequisite(ArtefactPath(name), database)
+                for name in ("test.o", *link_objects)
+            }
+
+    @mark.parametrize(
+        "code, line, column",
+        [
+            ("int helper(void) {\n    @\n}\n", 2, 5),
+            ("int helper(void) {\n    return 0\n}\n", 2, 13),
+        ],
+        ids=["error-node", "missing-node"],
+    )
+    def test_invalid_syntax(
+        self,
+        code: str,
+        line: int,
+        column: int,
+        database: Database,
+        tmp_path: Path,
+    ):
+        source_file = tmp_path / "invalid.c"
+        source_file.write_text(code)
+        source = ArtefactPath("invalid.c")
+        database.artefact_store.map_file(source_file, source)
+
+        with raises(SyntaxException) as result:
+            AnalyseCTS(source, database).perform()
+
+        message = str(result.value)
+        assert "Syntax error parsing" in message
+        assert str(source_file) in message
+        assert f"line {line}, column {column}" in message
