@@ -1,5 +1,6 @@
 """
 Unit tests for C build actions.
+Tree-sitter analysis uses C source files from the unit-test examples directory.
 Uses 1 fixture defined below:
 - `fake_gcc` mocks the subprocess calls to gcc to avoid actually running compilers/linkers during tests
 The rationale is that I don't want these tests to have side effects on the actual filesystem.
@@ -219,41 +220,22 @@ class TestAnalyseCTS:
         ]
 
     @mark.parametrize(
-        "code, link_objects",
+        "code_example, link_objects",
         [
-            ("", None),
-            ("int helper(void) { return 0; }\n", None),
-            ("int main(void);\n", None),
-            ("int helper(void) { return main(); }\n", None),
+            ("test_c_empty.c", None),
+            ("test_c_function.c", None),
+            ("test_c_main_declaration.c", None),
+            ("test_c_main_call.c", None),
+            ("test_c_comments.c", None),
+            ("test_c_program.c", ()),
+            ("test_c_multiline_main.c", ()),
+            ("test_c_main_arguments.c", ()),
+            ("test_c_library.c", None),
             (
-                (
-                    "// int main(void) { return 0; }\n"
-                    "/* int main(void) { return 0; } */\n"
-                    'const char *text = "int main(void) { return 0; }";\n'
-                ),
-                None,
-            ),
-            ("int main(void) { return 0; }\n", ()),
-            (
-                (
-                    '#include "zeta.h"\n'
-                    '#include "nested/beta.h"\n'
-                    '#include "zeta.h"\n'
-                    '#include "test.h"\n'
-                    "int main(void) { return 0; }\n"
-                ),
+                "test_c_includes.c",
                 ("nested/beta.o", "zeta.o"),
             ),
-            (
-                (
-                    '#include "beta.h"\n'
-                    '// #include "line.h"\n'
-                    '/* #include "block.h" */\n'
-                    'const char *text = "#include \\"string.h\\"";\n'
-                    "int main(void) { return 0; }\n"
-                ),
-                ("beta.o",),
-            ),
+            ("test_c_include_comments.c", ("beta.o",)),
         ],
         ids=[
             "empty",
@@ -262,27 +244,32 @@ class TestAnalyseCTS:
             "main-call",
             "main-in-comments-and-string",
             "main-without-includes",
+            "multiline-main",
+            "main-with-arguments",
+            "includes-without-main",
             "nested-duplicate-and-self-includes",
             "includes-in-comments-and-string",
         ],
+        indirect=["code_example"],
     )
     def test_perform(
         self,
-        code: str,
+        code_example: Path,
         link_objects: tuple[str, ...] | None,
         database: Database,
-        tmp_path: Path,
+        fake_gcc: FakeProcess,
     ):
-        source_file = tmp_path / "test.c"
-        source_file.write_text(code)
-        source = ArtefactPath("test.c")
-        database.artefact_store.map_file(source_file, source)
+        source = ArtefactPath(code_example.name)
+        database.artefact_store.map_file(code_example, source)
 
         actions = AnalyseCTS(source, database).perform()
 
-        compile_action = next(
-            action for action in actions if isinstance(action, CompileC)
+        assert not fake_gcc.calls, "Analysis should not run compiler or linker commands"
+        assert [type(action) for action in actions] == (
+            [CompileC] if link_objects is None else [CompileC, LinkC]
         )
+        compile_action = actions[0]
+        assert isinstance(compile_action, CompileC)
         assert compile_action._source == source
         link_action = next(
             (action for action in actions if isinstance(action, LinkC)), None
@@ -294,34 +281,32 @@ class TestAnalyseCTS:
             assert link_action._source == source
             assert link_action.prerequisites() == {
                 ArtefactPrerequisite(ArtefactPath(name), database)
-                for name in ("test.o", *link_objects)
+                for name in (str(source.with_suffix(".o")), *link_objects)
             }
 
     @mark.parametrize(
-        "code, line, column",
+        "code_example, line, column",
         [
-            ("int helper(void) {\n    @\n}\n", 2, 5),
-            ("int helper(void) {\n    return 0\n}\n", 2, 13),
+            ("test_c_bad_syntax.c", 2, 5),
+            ("test_c_missing_semicolon.c", 2, 13),
         ],
         ids=["error-node", "missing-node"],
+        indirect=["code_example"],
     )
     def test_invalid_syntax(
         self,
-        code: str,
+        code_example: Path,
         line: int,
         column: int,
         database: Database,
-        tmp_path: Path,
     ):
-        source_file = tmp_path / "invalid.c"
-        source_file.write_text(code)
-        source = ArtefactPath("invalid.c")
-        database.artefact_store.map_file(source_file, source)
+        source = ArtefactPath(code_example.name)
+        database.artefact_store.map_file(code_example, source)
 
         with raises(SyntaxException) as result:
             AnalyseCTS(source, database).perform()
 
         message = str(result.value)
         assert "Syntax error parsing" in message
-        assert str(source_file) in message
+        assert str(code_example) in message
         assert f"line {line}, column {column}" in message
