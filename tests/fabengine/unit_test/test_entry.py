@@ -177,6 +177,15 @@ class TestCommandline:
         assert options.save_archive is None
         assert options.extract_archive is None
 
+    @mark.parametrize(
+        "args, tui",
+        [([], False), (["--tui"], False), (["--verbose", "--tui"], True)],
+        ids=["default", "requires verbose", "verbose and tui"],
+    )
+    def test_tui(self, args: list[str], tui: bool):
+        options = command_line(args)
+        assert options.tui is tui
+
     @mark.parametrize("argument", ("--fabfile", "-f"))
     def test_fabfile(self, argument: str):
         options = command_line([argument, "cheesy/beef.script"])

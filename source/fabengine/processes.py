@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import TextIOBase
+from logging import INFO, WARNING, Logger, disable
 from multiprocessing import Process
 from queue import Queue
 from signal import SIG_DFL, SIGABRT, SIGINT, SIGTERM, signal
@@ -15,7 +18,7 @@ from fabengine.actions import (
 )
 from fabengine.cui.status import set_ps_name
 from fabengine.database import Database
-from fabengine.logserver import make_logger, make_loggers
+from fabengine.logserver import log_progress_event, make_logger, make_loggers
 from fabengine.metrics import PerformanceTable, PerformanceTimer
 from fabengine.work_queue import Sentinel, WorkQueue
 
@@ -44,6 +47,84 @@ class SignalHandler:
         """Restore the default behaviours."""
         for sig in (SIGABRT, SIGINT, SIGTERM):
             signal(sig, SIG_DFL)
+
+
+class _ActionLogStream(TextIOBase):
+    """Forward action output as complete log lines through the logging queue."""
+
+    def __init__(self, logger: Logger, level: int):
+        """Set the destination logger and severity for this stream."""
+
+        super().__init__()
+        self._logger = logger
+        self._level = level
+        self._pending = ""
+
+    def _log_line(self, line: str) -> None:
+        """Forward explicit output even when an action disables logging globally."""
+
+        record = self._logger.makeRecord(
+            self._logger.name, self._level, __file__, 0, line, (), None
+        )
+        self._logger.handle(record)
+
+    def write(self, text: str) -> int:
+        """Buffer partial writes and log each complete line."""
+
+        lines = (self._pending + text).split("\n")
+        self._pending = lines.pop()
+        for line in lines:
+            self._log_line(line)
+        return len(text)
+
+    def flush(self) -> None:
+        """Log a final partial line without discarding action diagnostics."""
+
+        if self._pending:
+            self._log_line(self._pending)
+            self._pending = ""
+
+
+def _perform_action_with_progress(
+    action: Action, logger: Logger, enabled: bool
+) -> list[Action]:
+    """Perform an action, reporting its lifecycle for a live display.
+
+    A "complete" event is sent when the action succeeds and does not
+    return itself to be run again.
+
+    :param action: the action to perform.
+    :param logger: user logger used to send progress events.
+    :param enabled: whether to emit progress events.
+    :return: the actions resulting from performing the action.
+    """
+
+    if not enabled:
+        return list(action.perform())
+
+    task_id = str(hash(action))
+    label = str(action)
+    kind = action.__class__.__name__
+    disabled_level = logger.manager.disable
+    log_progress_event(logger, "start", task_id, label, kind)
+    try:
+        with (
+            _ActionLogStream(logger, INFO) as stdout,
+            _ActionLogStream(logger, WARNING) as stderr,
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            try:
+                resulting_actions = list(action.perform())
+            finally:
+                # Third-party actions may disable logging globally.
+                if logger.manager.disable != disabled_level:
+                    disable(disabled_level)
+        if not any(result is action for result in resulting_actions):
+            log_progress_event(logger, "complete", task_id, label, kind)
+        return resulting_actions
+    finally:
+        log_progress_event(logger, "finish", task_id, label, kind)
 
 
 class MonitorProcess(Process, SignalHandler):
@@ -102,6 +183,7 @@ class WorkerProcess(Process, SignalHandler):
         database: Database,
         sentinel_barrier,
         performance: PerformanceTable,
+        tui: bool = False,
     ):
         """
         :param work_queue: Queue to pull work from and push it to.
@@ -109,7 +191,9 @@ class WorkerProcess(Process, SignalHandler):
         :param database: Build system state and configuration.
         :param sentinel_barrier: Synchronisation object.
         :param performance: Timing collection object.
+        :param tui: whether to report action progress for a live display.
         """
+        self._tui = tui
         self._work_queue = work_queue
         self._result_queue = result_queue
         self._database = database
@@ -175,10 +259,13 @@ class WorkerProcess(Process, SignalHandler):
                 self._work_queue.stop()
 
             try:
-                self._user_logger.debug("Performing: " + str(action))
+                if not self._tui:
+                    self._user_logger.debug("Performing: " + str(action))
                 try:
                     with PerformanceTimer(action.__class__.__name__) as timer:
-                        resulting_actions = action.perform()
+                        resulting_actions = _perform_action_with_progress(
+                            action, self._user_logger, self._tui
+                        )
                         timer.set_reuse(action.reused)
                     #
                     # An action is only considered "stalled" if it returns only
@@ -196,7 +283,8 @@ class WorkerProcess(Process, SignalHandler):
                     self._result_queue.put(result)
                     self._system_logger.debug("Action failed, requesting stop")
                     self._work_queue.stop()
-                self._user_logger.debug("Done: " + str(action))
+                if not self._tui:
+                    self._user_logger.debug("Done: " + str(action))
             except Exception as ex:  # noqa: BLE001
                 self._system_logger.error("Exception in process: " + str(ex))
                 self._result_queue.put(ExceptionActionException(action, ex))

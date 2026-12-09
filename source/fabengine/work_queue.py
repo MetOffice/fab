@@ -3,7 +3,7 @@ from multiprocessing.managers import DictProxy
 
 from fabengine.actions import Action
 from fabengine.actions.sentinel import Sentinel
-from fabengine.logserver import make_loggers
+from fabengine.logserver import log_progress_event, make_loggers
 
 
 # Todo: Can this be managed by the strategy pattern?
@@ -27,8 +27,16 @@ class WorkQueue:
         self,
         manager,
         tracking: bool = True,
+        progress: bool = False,
     ) -> None:
+        """
+        :param manager: Multiprocessing manager used for shared state.
+        :param tracking: Whether to tally queued actions by type.
+        :param progress: Whether to report newly queued actions for a
+            live progress display.
+        """
         self._tracking = tracking
+        self._progress = progress
 
         self._user_logger, self._system_logger = make_loggers()
         self._system_logger.debug("Queue strategy is: always_to_back")
@@ -110,6 +118,14 @@ class WorkQueue:
             raise ValueError(f"Action clash: {action} ({hash(action)})")
 
         self._add_back(index, action.__class__.__name__, action.__class__ is Sentinel)
+        if self._progress and action.__class__ is not Sentinel:
+            log_progress_event(
+                self._user_logger,
+                "queue",
+                str(index),
+                str(action),
+                action.__class__.__name__,
+            )
 
     def requeue_action(self, action: Action) -> None:
         """

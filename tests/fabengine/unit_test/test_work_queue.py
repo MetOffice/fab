@@ -5,7 +5,7 @@ from fabengine.actions import Action, Prerequisite
 from fabengine.actions.sentinel import Sentinel
 from fabengine.manager import FabManager
 from fabengine.work_queue import WorkQueue
-from pytest import raises
+from pytest import mark, raises
 
 
 class _StubAction(Action):
@@ -56,6 +56,21 @@ class TestWorkQueue:
 
             test_unit.new_action(_StubAction(3))
             assert test_unit.length() == 2
+
+    @mark.parametrize("progress", (True, False))
+    def test_new_action_reports_progress(self, caplog, progress: bool):
+        caplog.set_level(DEBUG)
+        with FabManager() as manager:
+            test_unit = WorkQueue(manager, progress=progress)
+            test_unit.new_action(_StubAction(1))
+            test_unit.requeue_action(_StubAction(1))
+
+        events = [
+            record.fab_progress_event
+            for record in caplog.records
+            if hasattr(record, "fab_progress_event")
+        ]
+        assert events == (["queue"] if progress else [])
 
     def test_action_to_back(self) -> None:
         with FabManager() as manager:
