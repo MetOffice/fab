@@ -151,7 +151,7 @@ class ArtefactStore:
 
     def status(self, target: ArtefactPath | Path | TwoPartPath) -> stat_result | None:
         """Get the status of a file.
-        
+
         A convenient way of obtaining the POSIX status of a file for
         the common path-like instances used by fabengine.
         """
