@@ -207,7 +207,8 @@ def command_line(arguments: Sequence[str] | None = None) -> Namespace:
     parser.add_argument("--metrics-csv", type=Path, help="Path to metrics CSV file.")
     options = parser.parse_args(arguments)
 
-    options.tui = options.tui and options.verbose is not None
+    if options.tui and options.verbose is None:
+        parser.error("--tui requires --verbose")
 
     if options.verbose is None:
         options.user_level = WARNING
