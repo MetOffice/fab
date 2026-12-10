@@ -138,7 +138,7 @@ def command_line(arguments: Sequence[str] | None = None) -> Namespace:
     parser.add_argument(
         "--tui",
         action="store_true",
-        help="Show active actions as Rich spinners. Requires --verbose.",
+        help="Show active actions as progress bars. Requires --verbose.",
     )
     parser.add_argument(
         "--debug",
