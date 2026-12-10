@@ -5,8 +5,17 @@ from enum import Enum, auto
 from pathlib import Path
 from re import IGNORECASE
 from re import compile as re_compile
+from textwrap import dedent
 
-from fabengine.actions import Action, Prerequisite, SubprocessAction
+import tree_sitter_c
+from tree_sitter import Language, Parser, Query, QueryCursor
+
+from fabengine.actions import (
+    Action,
+    Prerequisite,
+    SyntaxException,
+    SubprocessAction,
+)
 from fabengine.actions.file import MapFile
 from fabengine.cui.status import set_ps_name
 from fabengine.database import ArtefactPath, Database
@@ -35,11 +44,11 @@ class MapC(MapFile):
         """
 
         actions = super().perform()
-        actions.append(AnalyseC(self.artefact_path, self._database))
+        actions.append(AnalyseCRE(self.artefact_path, self._database))
         return actions
 
 
-class AnalyseC(Action):
+class AnalyseCRE(Action):
     """
     Analyses C source for information about dependencies
     and whether it contains a main program.
@@ -75,41 +84,41 @@ class AnalyseC(Action):
         Normalises C source by removing comments and blank lines.
         """
 
-        mode = AnalyseC.AnalysisMode.SEEKING
+        mode = AnalyseCRE.AnalysisMode.SEEKING
 
         for line in source.read_text().splitlines():
-            if mode == AnalyseC.AnalysisMode.IN_COMMENT:
+            if mode == AnalyseCRE.AnalysisMode.IN_COMMENT:
                 # we are in a comment, so look for the end of the comment
-                match = AnalyseC._END_COMMENT_PATTERN.match(line)
+                match = AnalyseCRE._END_COMMENT_PATTERN.match(line)
                 if match:
                     # found end of comment, switch back to seeking mode and check if there is any code after the comment ends
-                    mode = AnalyseC.AnalysisMode.SEEKING
+                    mode = AnalyseCRE.AnalysisMode.SEEKING
                     after_comment = match.group(1).strip()
                     if after_comment:
                         yield after_comment
 
-            elif mode == AnalyseC.AnalysisMode.SEEKING:
+            elif mode == AnalyseCRE.AnalysisMode.SEEKING:
                 # we are seeking, so look for the start of a comment
-                match = AnalyseC._BEGIN_COMMENT_PATTERN.match(line)
+                match = AnalyseCRE._BEGIN_COMMENT_PATTERN.match(line)
                 if match:
                     # found start of comment, switch to in_comment mode and check if there is any code before the comment starts
-                    mode = AnalyseC.AnalysisMode.IN_COMMENT
+                    mode = AnalyseCRE.AnalysisMode.IN_COMMENT
                     before_comment = match.group(1).strip()
                     if before_comment:
                         yield before_comment
                     # We need to check this comment block isn't closed on the same line
-                    match = AnalyseC._END_COMMENT_PATTERN.match(line)
+                    match = AnalyseCRE._END_COMMENT_PATTERN.match(line)
                     if match:
                         # found end of comment, switch back to seeking mode and check if
                         # there is any code after the comment ends
-                        mode = AnalyseC.AnalysisMode.SEEKING
+                        mode = AnalyseCRE.AnalysisMode.SEEKING
                         after_comment = match.group(1).strip()
                         if after_comment:
                             yield after_comment
 
                 else:
                     # we are seeking and did not find the start of a comment, so look for a single-line comment
-                    match = AnalyseC._SINGLE_COMMENT_PATTERN.match(line)
+                    match = AnalyseCRE._SINGLE_COMMENT_PATTERN.match(line)
                     if match:
                         # found a single-line comment so check if there is any code before the comment starts
                         before_comment = match.group(1).strip()
@@ -141,7 +150,7 @@ class AnalyseC(Action):
         """
 
         logger = make_logger("system")
-        logger.debug(f"AnalyseC: {self._source.name}")
+        logger.debug(f"AnalyseCRE: {self._source.name}")
 
         source_basename = self._source.stem
 
@@ -158,7 +167,7 @@ class AnalyseC(Action):
             match = self._MAIN_PATTERN.match(normalised_line)
             if match:
                 # found main program
-                logger.debug(f"AnalyseC found a main program in {self._source.name}")
+                logger.debug(f"AnalyseCRE found a main program in {self._source.name}")
                 found_main = True
                 continue
 
@@ -169,7 +178,7 @@ class AnalyseC(Action):
                 included_file_basename = included_file.rpartition(".")[0]
                 if included_file_basename != source_basename:
                     logger.debug(
-                        f"AnalyseC found a dependency: {included_file} in {self._source.name}"
+                        f"AnalyseCRE found a dependency: {included_file} in {self._source.name}"
                     )
                     linker_prerequisites.append(
                         ArtefactPrerequisite(
@@ -182,6 +191,115 @@ class AnalyseC(Action):
         actions.append(CompileC(self._source, self.prerequisites(), self._database))
         if found_main:
             # those source files w/ a main program, also need to be linked into an executable
+            # Prerequisites are sorted to avoid non-deterministic behaviour upsetting testing.
+            actions.append(
+                LinkC(self._source, sorted(linker_prerequisites), self._database)
+            )
+
+        return actions
+
+
+class AnalyseCTS(Action):
+    _sexpression = dedent(
+        r"""
+        (function_definition
+          declarator: (function_declarator
+            declarator: (identifier) @function_name))
+        (call_expression) @call_expression
+        (preproc_include) @preproc_include
+        (function_definition body: (_) @body)
+        (function_declarator parameters: (_) @parameters)
+        (ERROR) @error-node
+        (MISSING) @missing-node
+        """
+    )
+
+    _C = Language(tree_sitter_c.language())
+    _parser = Parser(_C)
+    _query = Query(_C, _sexpression)
+
+    def __init__(self, source: ArtefactPath, database: Database):
+        super().__init__(str(source))
+        self._source = source
+        self._database = database
+
+    @property
+    def source(self) -> ArtefactPath:
+        """
+        :return: C source file.
+        """
+        return self._source
+
+    def __str__(self) -> str:
+        return f"Analyse: <{self._source}>"
+
+    def prerequisites(self) -> Iterable[Prerequisite]:
+        """
+        Determines prerequisites for analysis
+
+        :return: Source file must exist.
+        """
+        return [ArtefactPrerequisite(self._source, self._database)]
+
+    @set_ps_name
+    def perform(self) -> list[Action]:
+
+        artefact = self._database.artefact_store.get_artefact(self._source)
+
+        logger = make_logger("system")
+        logger.debug(f"AnalyseCTS: {self._source.name}")
+
+        artefact = self._database.artefact_store.get_artefact(self._source)
+        syntax_checks = self._database.configuration.get("syntax_checks", False)
+
+        tree = self._parser.parse(artefact.real_filename.read_bytes())
+        cursor = QueryCursor(self._query)
+
+        actions: list[Action] = []
+        linker_prerequisites: list[ArtefactPrerequisite] = []
+        found_main = False
+
+        class AnalysisMode(Enum):
+            SEEKING = auto()
+            IN_COMMENT = auto()
+
+        status = AnalysisMode.SEEKING
+
+        for _, match in cursor.matches(tree.root_node):
+            for key, nodes in match.items():
+                name = nodes[0].text.decode("utf-8").lower()
+
+                if syntax_checks and (key == "error-node" or key == "missing-node"):
+                    raise SyntaxException(artifact.real_filename, nodes[0].start_point)
+
+                if status == AnalysisMode.SEEKING:
+                    if key in ("missing-node", "error-node"):
+                        logger.debug(
+                            f"AnalyseCTS encountered a syntax error in its analysis in the following line:\n {name} \n in {self._source}"
+                        )
+                        raise SyntaxException(
+                            artefact.real_filename, nodes[0].start_point
+                        )
+                    elif key == "preproc_include":
+                        include_filename = name[9:].strip().strip('"<>')
+                        logger.debug(
+                            f"AnalyseCTS found a dependency: {include_filename} in {self._source.name}"
+                        )
+                        linker_prerequisites.append(
+                            ArtefactPrerequisite(
+                                ArtefactPath(include_filename.replace(".h", ".o")),
+                                self._database,
+                            )
+                        )
+                    elif key == "function_name" and name == "main":
+                        # found main program
+                        logger.debug(
+                            f"AnalyseCTS found a main program in {self._source.name}"
+                        )
+                        found_main = True
+
+        actions.append(CompileC(self._source, self.prerequisites(), self._database))
+        if found_main:
             # Prerequisites are sorted to avoid non-deterministic behaviour upsetting testing.
             actions.append(
                 LinkC(self._source, sorted(linker_prerequisites), self._database)

@@ -1,21 +1,26 @@
 """
 Unit tests for C build actions.
+Tree-sitter analysis uses C source files from the unit-test examples directory.
 Uses 1 fixture defined below:
 - `fake_gcc` mocks the subprocess calls to gcc to avoid actually running compilers/linkers during tests
 The rationale is that I don't want these tests to have side effects on the actual filesystem.
 Nor do I need to test the compilers themselves, just that the correct commands would be generated and the correct prerequisites determined.
+
+Some content in this file was generated or refactored with assistance from
+-  Copilot fusion; PR #.
 """
 
 from collections.abc import Generator
 from pathlib import Path
 
-from fabengine.actions.c import AnalyseC, CompileC, LinkC
+from fabengine.actions import SyntaxException
+from fabengine.actions.c import AnalyseCRE, AnalyseCTS, CompileC, LinkC
 from fabengine.artefact_store import ArtefactPath
 from fabengine.configuration_tools import WriteOnceDict
 from fabengine.database import Database
 from fabengine.manager import FabManager
 from fabengine.prerequisite import ArtefactPrerequisite
-from pytest import fixture
+from pytest import fixture, mark, raises
 from pytest_subprocess.fake_process import FakeProcess
 
 FOO_HEADER = """
@@ -113,11 +118,43 @@ def fake_gcc(fake_process: FakeProcess) -> FakeProcess:
 
 
 class TestCBuild:
+    def test_analyse_c_tree_sitter_links_main(
+        self, database: Database, tmp_path: Path
+    ):
+        source = tmp_path / "main.c"
+        source.write_text(
+            "int helper(void) { return 0; }\n"
+            "int main(void) { return helper(); }\n"
+        )
+        database.artefact_store.map_file(source, ArtefactPath("main.c"))
+
+        actions = AnalyseCTS(ArtefactPath("main.c"), database).perform()
+
+        assert len(actions) == 2
+        compile_action = next(a for a in actions if isinstance(a, CompileC))
+        link_action = next(a for a in actions if isinstance(a, LinkC))
+        assert compile_action._source.name == "main.c"
+        assert link_action.prerequisites() == {
+            ArtefactPrerequisite(ArtefactPath("main.o"), database)
+        }
+
+    def test_analyse_c_tree_sitter_does_not_link_main_helper(
+        self, database: Database, tmp_path: Path
+    ):
+        source = tmp_path / "helper.c"
+        source.write_text("int main_helper(void) { return 0; }\n")
+        database.artefact_store.map_file(source, ArtefactPath("helper.c"))
+
+        actions = AnalyseCTS(ArtefactPath("helper.c"), database).perform()
+
+        assert len(actions) == 1
+        assert isinstance(actions[0], CompileC)
+
     def test_analyse_c(
         self, source_dir: Path, database: Database, fake_gcc: FakeProcess
     ):
         database.artefact_store.map_file(source_dir / "foo.c", ArtefactPath("foo.c"))
-        test_unit = AnalyseC(ArtefactPath("foo.c"), database)
+        test_unit = AnalyseCRE(ArtefactPath("foo.c"), database)
         assert test_unit.prerequisites() == [
             ArtefactPrerequisite(ArtefactPath("foo.c"), database)
         ]
@@ -172,3 +209,104 @@ class TestCBuild:
                 f"{tmp_path}/bin/foo",
             ]
         ]
+
+
+class TestAnalyseCTS:
+    def test_constructor(self, database: Database):
+        test_unit = AnalyseCTS(ArtefactPath("fish.c"), database)
+        assert test_unit.source == ArtefactPath("fish.c")
+        assert test_unit.prerequisites() == [
+            ArtefactPrerequisite(ArtefactPath("fish.c"), database)
+        ]
+
+    @mark.parametrize(
+        "code_example, link_objects",
+        [
+            ("test_c_empty.c", None),
+            ("test_c_function.c", None),
+            ("test_c_main_declaration.c", None),
+            ("test_c_main_call.c", None),
+            ("test_c_comments.c", None),
+            ("test_c_program.c", ()),
+            ("test_c_multiline_main.c", ()),
+            ("test_c_main_arguments.c", ()),
+            ("test_c_library.c", None),
+            (
+                "test_c_includes.c",
+                ("nested/beta.o", "zeta.o"),
+            ),
+            ("test_c_include_comments.c", ("beta.o",)),
+        ],
+        ids=[
+            "empty",
+            "function",
+            "main-declaration",
+            "main-call",
+            "main-in-comments-and-string",
+            "main-without-includes",
+            "multiline-main",
+            "main-with-arguments",
+            "includes-without-main",
+            "nested-duplicate-and-self-includes",
+            "includes-in-comments-and-string",
+        ],
+        indirect=["code_example"],
+    )
+    def test_perform(
+        self,
+        code_example: Path,
+        link_objects: tuple[str, ...] | None,
+        database: Database,
+        fake_gcc: FakeProcess,
+    ):
+        source = ArtefactPath(code_example.name)
+        database.artefact_store.map_file(code_example, source)
+
+        actions = AnalyseCTS(source, database).perform()
+
+        assert not fake_gcc.calls, "Analysis should not run compiler or linker commands"
+        assert [type(action) for action in actions] == (
+            [CompileC] if link_objects is None else [CompileC, LinkC]
+        )
+        compile_action = actions[0]
+        assert isinstance(compile_action, CompileC)
+        assert compile_action._source == source
+        link_action = next(
+            (action for action in actions if isinstance(action, LinkC)), None
+        )
+        if link_objects is None:
+            assert link_action is None
+        else:
+            assert isinstance(link_action, LinkC)
+            assert link_action._source == source
+            assert link_action.prerequisites() == {
+                ArtefactPrerequisite(ArtefactPath(name), database)
+                for name in (str(source.with_suffix(".o")), *link_objects)
+            }
+
+    @mark.parametrize(
+        "code_example, line, column",
+        [
+            ("test_c_bad_syntax.c", 2, 5),
+            ("test_c_missing_semicolon.c", 2, 13),
+        ],
+        ids=["error-node", "missing-node"],
+        indirect=["code_example"],
+    )
+    def test_invalid_syntax(
+        self,
+        code_example: Path,
+        line: int,
+        column: int,
+        database: Database,
+    ):
+        source = ArtefactPath(code_example.name)
+        database.artefact_store.map_file(code_example, source)
+
+        with raises(SyntaxException) as result:
+            AnalyseCTS(source, database).perform()
+
+        message = str(result.value)
+        assert "Syntax error parsing" in message
+        assert str(code_example) in message
+        assert f"line {line}, column {column}" in message
