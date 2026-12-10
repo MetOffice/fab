@@ -150,7 +150,11 @@ class ArtefactStore:
         return self._map[virtual_filename]
 
     def status(self, target: ArtefactPath | Path | TwoPartPath) -> stat_result | None:
-        """Get the status of a file."""
+        """Get the status of a file.
+        
+        A convenient way of obtaining the POSIX status of a file for
+        the common path-like instances used by fabengine.
+        """
         if isinstance(target, ArtefactPath):
             if (artefact := self._map.get(target)) is None:
                 return None
@@ -166,7 +170,14 @@ class ArtefactStore:
         return target.stat()
 
     def digest(self, target: ArtefactPath | Path | TwoPartPath) -> str | None:
-        """Hex digest of a hash of the file contents."""
+        """Hex digest of a hash of the file contents.
+
+        Generate a checksum from a file referenced by a path-like
+        instance.  This can be used when an Action has many input
+        files and single output, where the easiest way to determine
+        whether the inputs have changed is to checksum the file before
+        and after running the Action.
+        """
         if isinstance(target, ArtefactPath):
             if (artefact := self._map.get(target)) is None:
                 return None
