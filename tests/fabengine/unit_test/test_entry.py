@@ -177,6 +177,33 @@ class TestCommandline:
         assert options.save_archive is None
         assert options.extract_archive is None
 
+    @mark.parametrize(
+        "args, tui",
+        [
+            ([], False),
+            (["--verbose", "--tui"], True),
+            (["--tui", "-v"], True),
+            (["-vv", "--tui"], True),
+        ],
+        ids=["default", "verbose and tui", "short verbose", "higher verbosity"],
+    )
+    def test_tui(self, args: list[str], tui: bool):
+        options = command_line(args)
+        assert options.tui is tui
+
+    @mark.parametrize("args", (["--tui"], ["--tui", "--debug"]))
+    def test_tui_requires_verbose(self, args, capsys):
+        """Missing verbosity produces a usage error rather than disabling TUI."""
+
+        with raises(SystemExit) as exc_info:
+            command_line(args)
+
+        assert exc_info.value.code == 2
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert "usage:" in err
+        assert "--tui requires --verbose" in err
+
     @mark.parametrize("argument", ("--fabfile", "-f"))
     def test_fabfile(self, argument: str):
         options = command_line([argument, "cheesy/beef.script"])

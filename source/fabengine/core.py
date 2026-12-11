@@ -30,7 +30,9 @@ def fab_core(configuration: WriteOnceDict):
     with FabManager() as manager:
         database = Database(configuration, manager)
 
-        work_queue = WorkQueue(manager, configuration["monitor"])
+        work_queue = WorkQueue(
+            manager, configuration["monitor"], progress=configuration["tui"]
+        )
 
         if configuration["extract_path"] is not None:
             extract = ExtractArchive(database.configuration["extract_path"], database)
@@ -82,12 +84,17 @@ def fab_core(configuration: WriteOnceDict):
         workers: list[WorkerProcess] = []
         for _ in range(configuration["worker_threads"]):
             process = WorkerProcess(
-                work_queue, result_queue, database, sentinel_barrier, performance
+                work_queue,
+                result_queue,
+                database,
+                sentinel_barrier,
+                performance,
+                tui=configuration["tui"],
             )
             process.start()
             workers.append(process)
 
-        if configuration["monitor"]:
+        if configuration["monitor"] and not configuration["tui"]:
             monitor_process = MonitorProcess(work_queue)
             monitor_process.start()
 
@@ -125,7 +132,7 @@ def fab_core(configuration: WriteOnceDict):
         for process in workers:
             process.join()
 
-        if configuration["monitor"]:
+        if configuration["monitor"] and not configuration["tui"]:
             monitor_process.stop()
             monitor_process.join()
 

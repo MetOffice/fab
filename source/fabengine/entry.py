@@ -15,7 +15,7 @@ from fabengine.build_script import BuildScript
 from fabengine.configuration_tools import WriteOnceDict
 from fabengine.core import fab_core
 from fabengine.cui.status import set_terminal_title
-from fabengine.logserver import LoggingServer
+from fabengine.logserver import LoggingServer, RichLoggingServer
 from fabengine.package import (
     CompilerArgument,
     IncludePath,
@@ -136,6 +136,11 @@ def command_line(arguments: Sequence[str] | None = None) -> Namespace:
         help="Provide running commentary on progress.",
     )
     parser.add_argument(
+        "--tui",
+        action="store_true",
+        help="Show active actions as progress bars. Requires --verbose.",
+    )
+    parser.add_argument(
         "--debug",
         "-d",
         action="count",
@@ -206,6 +211,9 @@ def command_line(arguments: Sequence[str] | None = None) -> Namespace:
     )
     parser.add_argument("--metrics-csv", type=Path, help="Path to metrics CSV file.")
     options = parser.parse_args(arguments)
+
+    if options.tui and options.verbose is None:
+        parser.error("--tui requires --verbose")
 
     if options.verbose is None:
         options.user_level = WARNING
@@ -367,13 +375,13 @@ def cli() -> None:
     set_start_method("fork")
     options = command_line()
 
-    log_server = LoggingServer(
-        options.logfile, options.user_level, options.system_level
-    )
+    ServerClass = RichLoggingServer if options.tui else LoggingServer
+    log_server = ServerClass(options.logfile, options.user_level, options.system_level)
 
     with log_server:
         configuration = WriteOnceDict()
         configuration["monitor"] = options.monitor
+        configuration["tui"] = options.tui
         configuration["queue_strategy"] = options.queue_strategy
         configuration["testing"] = options.testing
         configuration["worker_threads"] = options.jobs

@@ -10,13 +10,14 @@ To indicate your agreement, add your details to the the following table.
 If you are not submitting contributions on behalf of an organisation please use
 "n/a" for your affiliation.
 
-| GitHub Username | Real Name       | Affiliation                      |
-|-----------------|-----------------|----------------------------------|
-| MatthewHambley  | Matthew Hambley | Met Office                       |
-| yaswant         | Yaswant Pradhan | Met Office                       |
-| hiker           | Joerg Henrichs  | Bureau of Meteorology, Australia |
-| t00sa           | Sam Clarke-Green | Met Office                      |
-| james-bruten-mo | James Bruten    | Met Office                       |
+| GitHub Username | Real Name        | Affiliation                      |
+|-----------------|------------------|----------------------------------|
+| MatthewHambley  | Matthew Hambley  | Met Office                       |
+| yaswant         | Yaswant Pradhan  | Met Office                       |
+| hiker           | Joerg Henrichs   | Bureau of Meteorology, Australia |
+| t00sa           | Sam Clarke-Green | Met Office                       |
+| james-bruten-mo | James Bruten     | Met Office                       |
+| allynt          | Allyn Treshansky | Met Office                       |
 ---
 
 ## Momentum Open Source Software Contributor Agreement
